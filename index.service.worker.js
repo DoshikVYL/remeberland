@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1796029536|6336278';
+const CACHE_VERSION = '1796029592|6036061';
 /** @type {string} */
 const CACHE_PREFIX = '"Anki" game-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
