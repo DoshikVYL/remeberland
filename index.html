@@ -165,6 +165,16 @@ input, textarea { font-size: 16px !important; position: fixed !important; left: 
     (document.body || document.documentElement).appendChild(box);
     if (autoReload) setTimeout(function () { location.reload(); }, 1200);
   }, true);
+  // PWA: a new version waits in the service worker until every game tab is closed. At start: apply it at once (one reload), and check for a newer one.
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (!reg) return;
+        if (reg.waiting && navigator.serviceWorker.controller && performance.now() < 20000) { reg.waiting.postMessage('update'); return; }
+        reg.update().catch(function () {});
+      }).catch(function () {});
+    });
+  }
 })();
 </script>
 	</head>
