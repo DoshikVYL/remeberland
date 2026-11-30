@@ -144,37 +144,102 @@ input, textarea { font-size: 16px !important; position: fixed !important; left: 
       Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: function () { return Math.min(2, dprDesc.get.call(window) || 1); } });
     }
   } catch (err) {}
-  // WebGL context lost: save everything to localStorage, show a message and reload the page (instead of the alert and a black screen).
+  // WebGL context lost. Godot cannot rebuild its GPU data, so the page must be reloaded. Steps: write the journal
+  // (last 10 losses in localStorage), save everything to localStorage, show a screen with a big "restart" button,
+  // reload by itself only while the page is visible and not more than 2 times in 2 minutes.
+  var startedAt = Date.now();
+  var GL_LOG = 'anki_game_gl_log';
+  var SW_CACHE_PREFIX = '"Anki" game-sw-cache-';
+  function isStandalone() {
+    try { return !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)); } catch (err) { return false; }
+  }
+  function readGlLog() {
+    try { var l = JSON.parse(localStorage.getItem(GL_LOG) || '[]'); return Array.isArray(l) ? l : []; } catch (err) { return []; }
+  }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function writeGlLog() {
+    var d = new Date();
+    var line = two(d.getDate()) + '.' + two(d.getMonth() + 1) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds())
+      + ', ' + (document.hidden ? '\u0441\u043a\u0440\u044b\u0442\u0430' : '\u0432\u0438\u0434\u043d\u0430')
+      + ', ' + Math.round((Date.now() - startedAt) / 1000) + ' \u0441 \u0441 \u0437\u0430\u043f\u0443\u0441\u043a\u0430'
+      + ', ' + (isStandalone() ? '\u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435' : '\u0432\u043a\u043b\u0430\u0434\u043a\u0430')
+      + (navigator.serviceWorker && navigator.serviceWorker.controller ? ', SW' : '');
+    var l = readGlLog();
+    l.push(line);
+    l = l.slice(-10);
+    try { localStorage.setItem(GL_LOG, JSON.stringify(l)); } catch (err) {}
+    return l;
+  }
+  function clearOldCaches() {
+    try {
+      if (!window.caches) return Promise.resolve();
+      return caches.keys().then(function (keys) {
+        return Promise.all(keys.filter(function (k) { return k.indexOf(SW_CACHE_PREFIX) === 0; }).map(function (k) { return caches.delete(k); }));
+      }).catch(function () {});
+    } catch (err) { return Promise.resolve(); }
+  }
+  var restarting = false;
+  function restartGame() {
+    if (restarting) return;
+    restarting = true;
+    var done = function () { location.reload(); };
+    clearOldCaches().then(done, done);
+    setTimeout(done, 1500);
+  }
   var contextLost = false;
+  var autoReload = false;
+  var reloadPlanned = false;
+  function planReload() {
+    if (reloadPlanned || !autoReload || document.hidden) return;
+    reloadPlanned = true;
+    setTimeout(restartGame, 2500);
+  }
+  function showRestartScreen(log) {
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;background:#120a1e;color:#fff;font:600 22px sans-serif;text-align:center;padding:24px;box-sizing:border-box;touch-action:manipulation;';
+    var title = document.createElement('div');
+    title.textContent = autoReload ? '\u0418\u0433\u0440\u0430 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442\u0441\u044f\u2026' : '\u0418\u0433\u0440\u0430 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u043b\u0430\u0441\u044c';
+    var note = document.createElement('div');
+    note.style.cssText = 'font:400 17px sans-serif;color:#c9b8e8;';
+    note.textContent = '\u0421\u043b\u043e\u0432\u0430 \u0438 \u043f\u0440\u043e\u0433\u0440\u0435\u0441\u0441 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '\u041f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c \u0438\u0433\u0440\u0443';
+    btn.style.cssText = 'font:700 26px sans-serif;color:#fff;background:#6b3fb0;border:3px solid #f0a040;border-radius:16px;padding:22px 34px;min-width:260px;cursor:pointer;';
+    btn.addEventListener('click', restartGame);
+    btn.addEventListener('touchend', function (e) { e.preventDefault(); restartGame(); });
+    var logBox = document.createElement('div');
+    logBox.style.cssText = 'font:400 12px monospace;color:#9a8ab8;white-space:pre-line;text-align:left;max-width:100%;';
+    logBox.textContent = '\u0416\u0443\u0440\u043d\u0430\u043b \u043f\u043e\u0442\u0435\u0440\u044c WebGL:\n' + log.join('\n');
+    box.appendChild(title);
+    box.appendChild(note);
+    box.appendChild(btn);
+    box.appendChild(logBox);
+    (document.body || document.documentElement).appendChild(box);
+  }
   document.addEventListener('webglcontextlost', function (e) {
     e.preventDefault();
     e.stopImmediatePropagation();
     if (contextLost) return;
     contextLost = true;
+    var log = writeGlLog();
     try { if (window.ankiGameSaveAll) window.ankiGameSaveAll(); } catch (err) {}
     var times = [];
-    try { times = JSON.parse(sessionStorage.getItem('anki_game_reloads') || '[]'); } catch (err) {}
+    try { times = JSON.parse(localStorage.getItem('anki_game_reloads') || '[]'); } catch (err) {}
     var now = Date.now();
-    times = times.filter(function (t) { return now - t < 60000; });
-    var autoReload = times.length < 3;
-    times.push(now);
-    try { sessionStorage.setItem('anki_game_reloads', JSON.stringify(times)); } catch (err) {}
-    var box = document.createElement('div');
-    box.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font:600 22px sans-serif;text-align:center;padding:24px;';
-    box.textContent = autoReload ? '\u0418\u0433\u0440\u0430 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442\u0441\u044f\u2026' : '\u041e\u0431\u043d\u043e\u0432\u0438 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0443, \u0447\u0442\u043e\u0431\u044b \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c';
-    (document.body || document.documentElement).appendChild(box);
-    if (autoReload) setTimeout(function () { location.reload(); }, 1200);
+    times = times.filter(function (t) { return now - t < 120000; });
+    autoReload = times.length < 2;
+    if (autoReload) times.push(now);
+    try { localStorage.setItem('anki_game_reloads', JSON.stringify(times)); } catch (err) {}
+    showRestartScreen(log);
+    planReload();
   }, true);
-  // PWA: a new version waits in the service worker until every game tab is closed. At start: apply it at once (one reload), and check for a newer one.
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.getRegistration().then(function (reg) {
-        if (!reg) return;
-        if (reg.waiting && navigator.serviceWorker.controller && performance.now() < 20000) { reg.waiting.postMessage('update'); return; }
-        reg.update().catch(function () {});
-      }).catch(function () {});
-    });
-  }
+  // Reload only when the page is on screen: a reload in the background (app just switched away) would lose the context again.
+  document.addEventListener('visibilitychange', function () { if (contextLost) planReload(); });
+  // Page restored from the back-forward cache after a loss: start fresh.
+  window.addEventListener('pageshow', function (e) { if (e.persisted && contextLost) restartGame(); });
+  // PWA: the service worker no longer keeps the game files in its cache (tools/publish_web.ps1 puts a service worker
+  // without cache; it also deletes the old cache with index.wasm ~40 MB). No more reloads for a new version.
 })();
 </script>
 	</head>
@@ -195,7 +260,7 @@ input, textarea { font-size: 16px !important; position: fixed !important; left: 
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":2034768,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":2035360,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
