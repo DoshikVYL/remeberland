@@ -144,11 +144,36 @@ input, textarea { font-size: 16px !important; position: fixed !important; left: 
       Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: function () { return Math.min(2, dprDesc.get.call(window) || 1); } });
     }
   } catch (err) {}
+  // Less video memory: the game is 2D only (no depth buffer needed) and redraws every frame, so the browser
+  // does not need to keep an extra copy of the screen (preserveDrawingBuffer). Godot asks for both by default.
+  try {
+    var origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+      if ((type === 'webgl2' || type === 'webgl') && attrs && typeof attrs === 'object') {
+        attrs = Object.assign({}, attrs, { depth: false, preserveDrawingBuffer: false });
+      }
+      return origGetContext.call(this, type, attrs);
+    };
+  } catch (err) {}
   // WebGL context lost. Godot cannot rebuild its GPU data, so the page must be reloaded. Steps: write the journal
   // (last 10 losses in localStorage), save everything to localStorage, show a screen with a big "restart" button,
   // reload by itself only while the page is visible and not more than 2 times in 2 minutes.
   var startedAt = Date.now();
-  var GL_LOG = 'anki_game_gl_log';
+  // Probe builds live in /test-a/, /test-b/ ... next to the game: their own journal and their own words file.
+  var probeMatch = /\/test-([a-z])\//.exec(location.pathname);
+  var GL_LOG = 'anki_game_gl_log' + (probeMatch ? ':' + probeMatch[1] : '');
+  window.ankiGlLogKey = GL_LOG;
+  function wordsInDeck() {
+    if (typeof window.ankiGameWords === 'number') return window.ankiGameWords;
+    try {
+      var w = JSON.parse(localStorage.getItem('anki_game_save:user://' + (probeMatch ? 'words_probe_' + probeMatch[1] : 'words_my') + '.json') || 'null');
+      return Array.isArray(w) ? w.length + ' (\u043a\u043e\u043f\u0438\u044f)' : '?';
+    } catch (err) { return '?'; }
+  }
+  function stepText() {
+    if (!window.ankiGameStep) return '\u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0434\u0432\u0438\u0436\u043a\u0430';
+    return window.ankiGameStep + ' (' + Math.round((Date.now() - (window.ankiGameStepAt || Date.now())) / 1000) + ' \u0441 \u043d\u0430\u0437\u0430\u0434)';
+  }
   var SW_CACHE_PREFIX = '"Anki" game-sw-cache-';
   function isStandalone() {
     try { return !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)); } catch (err) { return false; }
@@ -163,7 +188,9 @@ input, textarea { font-size: 16px !important; position: fixed !important; left: 
       + ', ' + (document.hidden ? '\u0441\u043a\u0440\u044b\u0442\u0430' : '\u0432\u0438\u0434\u043d\u0430')
       + ', ' + Math.round((Date.now() - startedAt) / 1000) + ' \u0441 \u0441 \u0437\u0430\u043f\u0443\u0441\u043a\u0430'
       + ', ' + (isStandalone() ? '\u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435' : '\u0432\u043a\u043b\u0430\u0434\u043a\u0430')
-      + (navigator.serviceWorker && navigator.serviceWorker.controller ? ', SW' : '');
+      + (navigator.serviceWorker && navigator.serviceWorker.controller ? ', SW' : '')
+      + ', \u0448\u0430\u0433: ' + stepText() + ', \u0441\u043b\u043e\u0432: ' + wordsInDeck()
+      + (window.ankiGameGpu ? ', ' + window.ankiGameGpu : '');
     var l = readGlLog();
     l.push(line);
     l = l.slice(-10);
@@ -260,7 +287,7 @@ input, textarea { font-size: 16px !important; position: fixed !important; left: 
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":2035360,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":2038736,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
