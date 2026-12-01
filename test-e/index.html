@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>Remeberland test-e</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #242424;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<link rel="manifest" href="index.manifest.json">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Remeberland">
+<style>
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: #000; }
+body { position: fixed; inset: 0; }
+#canvas { touch-action: none; }
+input, textarea { font-size: 16px !important; position: fixed !important; left: 0 !important; top: 0 !important; caret-color: transparent; -webkit-user-select: text; user-select: text; }
+</style>
+<script>
+(function () {
+  var VIEWPORT = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+  function resetView() {
+    var metas = document.querySelectorAll('meta[name=viewport]');
+    for (var i = 0; i < metas.length; i++) { metas[i].setAttribute('content', VIEWPORT); }
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body && (document.body.scrollTop = 0);
+  }
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturechange', function (e) { e.preventDefault(); }, { passive: false });
+  // Game in an iframe (itch.io): the page around must not scroll during a gesture on the game.
+  document.addEventListener('touchmove', function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  // Godot focuses the canvas on every press: without preventScroll the outer page jumps and touch coordinates shift.
+  var origFocus = HTMLElement.prototype.focus;
+  HTMLCanvasElement.prototype.focus = function (opts) { origFocus.call(this, Object.assign({}, opts || {}, { preventScroll: true })); };
+  // Press on the game: the pointer stays with the game even outside the frame, so a release there still counts.
+  var gestureDown = false;
+  document.addEventListener('pointerdown', function (e) {
+    if (e.target && e.target.tagName === 'CANVAS') { gestureDown = true; try { e.target.setPointerCapture(e.pointerId); } catch (err) {} }
+  }, true);
+  function gestureUp() { gestureDown = false; }
+  document.addEventListener('pointerup', gestureUp, true);
+  document.addEventListener('pointercancel', gestureUp, true);
+  window.addEventListener('blur', gestureUp);
+  document.addEventListener('wheel', function (e) { if (gestureDown) e.preventDefault(); }, { passive: false });
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('focusin', function () { setTimeout(resetView, 50); });
+  document.addEventListener('focusout', function () { setTimeout(resetView, 50); });
+  window.addEventListener('scroll', function () { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('scroll', function () { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });
+  }
+  // Less video memory on phones: the canvas is at most 2 device pixels per CSS pixel (iPhone has 3).
+  try {
+    var dprDesc = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
+    if (dprDesc && dprDesc.get) {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: function () { return Math.min(2, dprDesc.get.call(window) || 1); } });
+    }
+  } catch (err) {}
+  // Less video memory: the game is 2D only (no depth buffer needed) and redraws every frame, so the browser
+  // does not need to keep an extra copy of the screen (preserveDrawingBuffer). Godot asks for both by default.
+  try {
+    var origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+      if ((type === 'webgl2' || type === 'webgl') && attrs && typeof attrs === 'object') {
+        attrs = Object.assign({}, attrs, { depth: false, preserveDrawingBuffer: false });
+      }
+      return origGetContext.call(this, type, attrs);
+    };
+  } catch (err) {}
+  // WebGL context lost. Godot cannot rebuild its GPU data, so the page must be reloaded. Steps: write the journal
+  // (last 10 losses in localStorage), save everything to localStorage, show a screen with a big "restart" button,
+  // reload by itself only while the page is visible and not more than 2 times in 2 minutes.
+  var startedAt = Date.now();
+  // Probe builds live in /test-a/, /test-b/ ... next to the game: their own journal and their own words file.
+  var probeMatch = /\/test-([a-z])\//.exec(location.pathname);
+  var GL_LOG = 'anki_game_gl_log' + (probeMatch ? ':' + probeMatch[1] : '');
+  window.ankiGlLogKey = GL_LOG;
+  function wordsInDeck() {
+    if (typeof window.ankiGameWords === 'number') return window.ankiGameWords;
+    try {
+      var w = JSON.parse(localStorage.getItem('anki_game_save:user://' + (probeMatch ? 'words_probe_' + probeMatch[1] : 'words_my') + '.json') || 'null');
+      return Array.isArray(w) ? w.length + ' (\u043a\u043e\u043f\u0438\u044f)' : '?';
+    } catch (err) { return '?'; }
+  }
+  function stepText() {
+    if (!window.ankiGameStep) return '\u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0434\u0432\u0438\u0436\u043a\u0430';
+    return window.ankiGameStep + ' (' + Math.round((Date.now() - (window.ankiGameStepAt || Date.now())) / 1000) + ' \u0441 \u043d\u0430\u0437\u0430\u0434)';
+  }
+  var SW_CACHE_PREFIX = '"Anki" game-sw-cache-';
+  function isStandalone() {
+    try { return !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)); } catch (err) { return false; }
+  }
+  function readGlLog() {
+    try { var l = JSON.parse(localStorage.getItem(GL_LOG) || '[]'); return Array.isArray(l) ? l : []; } catch (err) { return []; }
+  }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function writeGlLog() {
+    var d = new Date();
+    var line = two(d.getDate()) + '.' + two(d.getMonth() + 1) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds())
+      + ', ' + (document.hidden ? '\u0441\u043a\u0440\u044b\u0442\u0430' : '\u0432\u0438\u0434\u043d\u0430')
+      + ', ' + Math.round((Date.now() - startedAt) / 1000) + ' \u0441 \u0441 \u0437\u0430\u043f\u0443\u0441\u043a\u0430'
+      + ', ' + (isStandalone() ? '\u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435' : '\u0432\u043a\u043b\u0430\u0434\u043a\u0430')
+      + (navigator.serviceWorker && navigator.serviceWorker.controller ? ', SW' : '')
+      + ', \u0448\u0430\u0433: ' + stepText() + ', \u0441\u043b\u043e\u0432: ' + wordsInDeck()
+      + (window.ankiGameGpu ? ', ' + window.ankiGameGpu : '');
+    var l = readGlLog();
+    l.push(line);
+    l = l.slice(-10);
+    try { localStorage.setItem(GL_LOG, JSON.stringify(l)); } catch (err) {}
+    return l;
+  }
+  function clearOldCaches() {
+    try {
+      if (!window.caches) return Promise.resolve();
+      return caches.keys().then(function (keys) {
+        return Promise.all(keys.filter(function (k) { return k.indexOf(SW_CACHE_PREFIX) === 0; }).map(function (k) { return caches.delete(k); }));
+      }).catch(function () {});
+    } catch (err) { return Promise.resolve(); }
+  }
+  var restarting = false;
+  function restartGame() {
+    if (restarting) return;
+    restarting = true;
+    var done = function () { location.reload(); };
+    clearOldCaches().then(done, done);
+    setTimeout(done, 1500);
+  }
+  var contextLost = false;
+  var autoReload = false;
+  var reloadPlanned = false;
+  function planReload() {
+    if (reloadPlanned || !autoReload || document.hidden) return;
+    reloadPlanned = true;
+    setTimeout(restartGame, 2500);
+  }
+  function showRestartScreen(log) {
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;background:#120a1e;color:#fff;font:600 22px sans-serif;text-align:center;padding:24px;box-sizing:border-box;touch-action:manipulation;';
+    var title = document.createElement('div');
+    title.textContent = autoReload ? '\u0418\u0433\u0440\u0430 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442\u0441\u044f\u2026' : '\u0418\u0433\u0440\u0430 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u043b\u0430\u0441\u044c';
+    var note = document.createElement('div');
+    note.style.cssText = 'font:400 17px sans-serif;color:#c9b8e8;';
+    note.textContent = '\u0421\u043b\u043e\u0432\u0430 \u0438 \u043f\u0440\u043e\u0433\u0440\u0435\u0441\u0441 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '\u041f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c \u0438\u0433\u0440\u0443';
+    btn.style.cssText = 'font:700 26px sans-serif;color:#fff;background:#6b3fb0;border:3px solid #f0a040;border-radius:16px;padding:22px 34px;min-width:260px;cursor:pointer;';
+    btn.addEventListener('click', restartGame);
+    btn.addEventListener('touchend', function (e) { e.preventDefault(); restartGame(); });
+    var logBox = document.createElement('div');
+    logBox.style.cssText = 'font:400 12px monospace;color:#9a8ab8;white-space:pre-line;text-align:left;max-width:100%;';
+    logBox.textContent = '\u0416\u0443\u0440\u043d\u0430\u043b \u043f\u043e\u0442\u0435\u0440\u044c WebGL:\n' + log.join('\n');
+    box.appendChild(title);
+    box.appendChild(note);
+    box.appendChild(btn);
+    box.appendChild(logBox);
+    (document.body || document.documentElement).appendChild(box);
+  }
+  document.addEventListener('webglcontextlost', function (e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (contextLost) return;
+    contextLost = true;
+    var log = writeGlLog();
+    try { if (window.ankiGameSaveAll) window.ankiGameSaveAll(); } catch (err) {}
+    var times = [];
+    try { times = JSON.parse(localStorage.getItem('anki_game_reloads') || '[]'); } catch (err) {}
+    var now = Date.now();
+    times = times.filter(function (t) { return now - t < 120000; });
+    autoReload = times.length < 2;
+    if (autoReload) times.push(now);
+    try { localStorage.setItem('anki_game_reloads', JSON.stringify(times)); } catch (err) {}
+    showRestartScreen(log);
+    planReload();
+  }, true);
+  // Reload only when the page is on screen: a reload in the background (app just switched away) would lose the context again.
+  document.addEventListener('visibilitychange', function () { if (contextLost) planReload(); });
+  // Page restored from the back-forward cache after a loss: start fresh.
+  window.addEventListener('pageshow', function (e) { if (e.persisted && contextLost) restartGame(); });
+  // PWA: the service worker no longer keeps the game files in its cache (tools/publish_web.ps1 puts a service worker
+  // without cache; it also deletes the old cache with index.wasm ~40 MB). No more reloads for a new version.
+})();
+</script>
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":2039904,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
