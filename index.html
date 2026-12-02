@@ -190,7 +190,9 @@ input, textarea { font-size: 16px !important; position: fixed !important; left: 
       + ', ' + (isStandalone() ? '\u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435' : '\u0432\u043a\u043b\u0430\u0434\u043a\u0430')
       + (navigator.serviceWorker && navigator.serviceWorker.controller ? ', SW' : '')
       + ', \u0448\u0430\u0433: ' + stepText() + ', \u0441\u043b\u043e\u0432: ' + wordsInDeck()
-      + (window.ankiGameGpu ? ', ' + window.ankiGameGpu : '');
+      + (window.ankiGameGpu ? ', ' + window.ankiGameGpu : '')
+      + (window.ankiGameVersion ? ', v' + window.ankiGameVersion : '')
+      + ', \u043f\u0440\u043e\u0433\u0440\u0435\u0432: ' + (window.ankiGameWarmup || '\u043d\u0435 \u0431\u044b\u043b\u043e');
     var l = readGlLog();
     l.push(line);
     l = l.slice(-10);
@@ -287,7 +289,7 @@ input, textarea { font-size: 16px !important; position: fixed !important; left: 
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":2039824,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":2040928,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
