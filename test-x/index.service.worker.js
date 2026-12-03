@@ -1,4 +1,4 @@
-// Remeberland v0.49 test-x - service worker without cache. Game files go through the normal browser cache.
+// Remeberland v0.50 test-x - service worker without cache. Game files go through the normal browser cache.
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (event) {
 	event.waitUntil(caches.keys().then(function (keys) {
